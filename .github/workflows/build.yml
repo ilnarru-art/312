@@ -1,31 +1,38 @@
 name: Build IPA
+
 on:
-  workflow_dispatch:
   push:
-    branches: [main, master]
+  workflow_dispatch:
 
 jobs:
   build:
-  runs-on: macos-15-intel  
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
       - name: Generate icon
         run: python3 tools/make_icon.py
+
       - name: Generate project
         run: |
           brew install xcodegen
           xcodegen generate
+
       - name: Build
         run: |
           xcodebuild -project sum.xcodeproj -scheme sum \
-            -sdk iphoneos -configuration Release \
+            -configuration Release -sdk iphoneos \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" build
+
+      - name: Package IPA
+        run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/*.app Payload/
           zip -r app.ipa Payload
+
       - uses: actions/upload-artifact@v4
         with:
-          name: color-camera
+          name: voice-check
           path: app.ipa
