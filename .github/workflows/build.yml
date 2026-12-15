@@ -9,10 +9,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
       - name: Build
         run: |
-          xcodebuild -project "sum.xcodeproj" \
-            -scheme "sum" \
+          xcodebuild -project sum.xcodeproj -scheme sum \
             -sdk iphoneos -configuration Release \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
