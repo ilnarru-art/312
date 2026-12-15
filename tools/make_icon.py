@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Иконка 1024x1024: звуковая волна. Тёплая слева (человек), холодная справа (нейросеть).
+"""Иконка 1024x1024: музыкальная нота в расходящихся кольцах на закатном градиенте.
 Без сторонних библиотек."""
 import json
 import math
@@ -13,18 +13,14 @@ C = N / 2.0
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "."
 OUT_DIR = os.path.join(ROOT, "sum", "Assets.xcassets", "AppIcon.appiconset")
 
-HEIGHTS = [110, 175, 265, 205, 335, 440, 305, 530, 385, 295, 445, 255, 195, 150, 100]
-COUNT = len(HEIGHTS)
-SPACING = 56.0
-BAR_R = 18.0
-X0 = C - SPACING * (COUNT - 1) / 2.0
-
 STOPS = [
-    (0.00, (255, 150, 60)),
-    (0.35, (255, 70, 150)),
-    (0.68, (150, 90, 255)),
-    (1.00, (40, 220, 255)),
+    (0.00, (255, 150, 55)),
+    (0.50, (238, 55, 135)),
+    (1.00, (105, 60, 235)),
 ]
+RINGS = [(325, 0.34), (405, 0.22), (485, 0.13)]
+COS_A = math.cos(-0.38)
+SIN_A = math.sin(-0.38)
 
 
 def mix(a, b, t):
@@ -54,15 +50,20 @@ def cover(d):
 def seg_dist(px, py, ax, ay, bx, by):
     abx, aby = bx - ax, by - ay
     denom = abx * abx + aby * aby
-    if denom == 0:
-        return math.hypot(px - ax, py - ay)
     t = ((px - ax) * abx + (py - ay) * aby) / denom
     t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
     return math.hypot(px - (ax + abx * t), py - (ay + aby * t))
 
 
-def blend(base, color, a):
-    return [base[k] + (color[k] - base[k]) * a for k in range(3)]
+def note_dist(x, y):
+    hx, hy, rx, ry = -45.0, 95.0, 88.0, 64.0
+    u = (x - hx) * COS_A - (y - hy) * SIN_A
+    v = (x - hx) * SIN_A + (y - hy) * COS_A
+    head = (math.hypot(u / rx, v / ry) - 1.0) * ry
+    stem = seg_dist(x, y, 37.0, 85.0, 37.0, -175.0) - 15.0
+    f1 = seg_dist(x, y, 37.0, -175.0, 108.0, -118.0) - 15.0
+    f2 = seg_dist(x, y, 108.0, -118.0, 128.0, -48.0) - 15.0
+    return min(head, stem, f1, f2)
 
 
 def pixel(x, y):
@@ -70,38 +71,34 @@ def pixel(x, y):
     dx, dy = px - C, py - C
     r = math.hypot(dx, dy)
 
-    t = (px + py) / (2.0 * N)
-    base = [mix(9, 28, t), mix(8, 14, t), mix(26, 70, t)]
+    base = grad((px + py) / (2.0 * N))
+    glow = 0.22 * math.exp(-((r / 360.0) ** 2))
+    base = [base[k] + (255 - base[k]) * glow for k in range(3)]
 
-    gc = grad(px / N)
-    gl = 0.20 * math.exp(-(((dy / 250.0) ** 2) + ((dx / 540.0) ** 2)))
-    base = [base[k] + gc[k] * gl for k in range(3)]
+    for radius, alpha in RINGS:
+        d = abs(r - radius) - 11.0
+        c = cover(d)
+        if c > 0:
+            base = [base[k] + (255 - base[k]) * c * alpha for k in range(3)]
 
-    f = (px - X0) / SPACING
-    i0 = int(math.floor(f))
-    best_d = 1e9
-    best_i = 0
-    for j in (i0, i0 + 1):
-        if j < 0 or j >= COUNT:
-            continue
-        bx = X0 + j * SPACING
-        half = max(HEIGHTS[j] / 2.0 - BAR_R, 0.0)
-        d = seg_dist(px, py, bx, C - half, bx, C + half) - BAR_R
-        if d < best_d:
-            best_d = d
-            best_i = j
+    if r < 275:
+        c = cover(r - 262.0)
+        base = [base[k] + (255 - base[k]) * c * 0.17 for k in range(3)]
+    ce = cover(abs(r - 262.0) - 3.0)
+    if ce > 0:
+        base = [base[k] + (255 - base[k]) * ce * 0.5 for k in range(3)]
 
-    if best_d < 70:
-        col = grad(best_i / (COUNT - 1))
-        glow = 0.45 * math.exp(-((max(best_d, 0.0) / 26.0) ** 2))
-        base = [base[k] + col[k] * glow for k in range(3)]
-        cov = cover(best_d)
-        if cov > 0:
-            shade = 1.0 + 0.22 * (1.0 - min(1.0, abs(dy) / (HEIGHTS[best_i] / 2.0 + 1.0)))
-            bar = [min(255.0, col[k] * shade) for k in range(3)]
-            base = blend(base, bar, cov)
+    ds = note_dist(dx + 5 - 12, dy - 15 - 18)
+    sh = 0.38 * math.exp(-((max(ds, 0.0) / 24.0) ** 2))
+    base = [base[k] * (1.0 - sh) for k in range(3)]
 
-    vignette = 1.0 - 0.30 * ((r / 724.0) ** 2)
+    dn = note_dist(dx + 5, dy - 15)
+    cn = cover(dn)
+    if cn > 0:
+        shade = 1.0 - 0.06 * ((dy + 190.0) / 380.0)
+        base = [base[k] + (255.0 * shade - base[k]) * cn for k in range(3)]
+
+    vignette = 1.0 - 0.22 * ((r / 724.0) ** 2)
     return (
         int(min(255, max(0, base[0] * vignette + 0.5))),
         int(min(255, max(0, base[1] * vignette + 0.5))),
