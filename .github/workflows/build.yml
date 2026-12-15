@@ -9,6 +9,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Generate icon
+        run: python3 tools/make_icon.py
       - name: Generate project
         run: |
           brew install xcodegen
