@@ -27,5 +27,5 @@ jobs:
           zip -r app.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: app-ipa
+          name: color-camera
           path: app.ipa
