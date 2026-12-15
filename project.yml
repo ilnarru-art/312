@@ -11,14 +11,14 @@ targets:
       path: Info.plist
       properties:
         UIBackgroundModes: [audio]
-        NSMicrophoneUsageDescription: "Микрофон нужен, чтобы послушать песню и определить, человек её исполнил или нейросеть"
+        NSMicrophoneUsageDescription: "Микрофон нужен, чтобы послушать песню и узнать её название"
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.voicecheck
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.whatplays
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_CFBundleDisplayName: "Кто поёт"
+        INFOPLIST_KEY_CFBundleDisplayName: "Что играет"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         MARKETING_VERSION: 1.0
