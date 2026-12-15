@@ -9,6 +9,10 @@ struct Analysis {
         case unknown(String)
     }
 
+    private enum Zone {
+        case clean, suspicious, doubtful, ai, unknown
+    }
+
     let kind: Kind
     let aiScore: Double
     let vocalAI: Double?
@@ -29,35 +33,68 @@ struct Analysis {
         aiScore = min(100, max(0, best))
     }
 
-    var title: String {
+    private var zone: Zone {
         switch kind {
-        case .human: return "Скорее всего, человек"
-        case .aiVocal, .aiInstrumental: return "Похоже на нейросеть"
+        case .aiVocal, .aiInstrumental:
+            return .ai
+        case .unknown:
+            return .unknown
+        case .human:
+            if aiScore >= 40 { return .doubtful }
+            if aiScore >= 15 { return .suspicious }
+            return .clean
+        }
+    }
+
+    private var percentText: String {
+        return "\(Int(aiScore.rounded())) %"
+    }
+
+    var title: String {
+        switch zone {
+        case .clean: return "Скорее всего, человек"
+        case .suspicious: return "Есть признаки ИИ"
+        case .doubtful: return "Возможно, нейросеть"
+        case .ai: return "Похоже на нейросеть"
         case .unknown: return "Результат неясен"
         }
     }
 
     var subtitle: String {
         switch kind {
-        case .human: return "Признаков ИИ в записи не найдено"
-        case .aiVocal: return "Вокал, скорее всего, сгенерирован ИИ"
-        case .aiInstrumental: return "Музыка без вокала, скорее всего, сгенерирована ИИ"
-        case .unknown(let text): return text
+        case .aiVocal:
+            return "Вокал, скорее всего, сгенерирован ИИ"
+        case .aiInstrumental:
+            return "Музыка без вокала, скорее всего, сгенерирована ИИ"
+        case .unknown(let text):
+            return text
+        case .human:
+            switch zone {
+            case .suspicious:
+                return "Модель заметила следы ИИ (\(percentText)), но уверенного вывода нет"
+            case .doubtful:
+                return "Заметные следы ИИ (\(percentText)), но модель не уверена"
+            default:
+                return "Следов ИИ почти нет (\(percentText))"
+            }
         }
     }
 
     var icon: String {
-        switch kind {
-        case .human: return "person.fill"
-        case .aiVocal, .aiInstrumental: return "cpu"
+        switch zone {
+        case .clean: return "person.fill"
+        case .suspicious, .doubtful: return "exclamationmark.triangle.fill"
+        case .ai: return "cpu"
         case .unknown: return "questionmark.circle"
         }
     }
 
     var color: Color {
-        switch kind {
-        case .human: return Color.green
-        case .aiVocal, .aiInstrumental: return Color(red: 1.0, green: 0.35, blue: 0.4)
+        switch zone {
+        case .clean: return Color.green
+        case .suspicious: return Color.yellow
+        case .doubtful: return Color(red: 1.0, green: 0.62, blue: 0.2)
+        case .ai: return Color(red: 1.0, green: 0.35, blue: 0.4)
         case .unknown: return Color.yellow
         }
     }
