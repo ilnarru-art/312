@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import MapKit
 import CoreLocation
 
@@ -43,6 +44,15 @@ enum RadLevel {
         case .raised: return Color(red: 1.0, green: 0.85, blue: 0.2)
         case .high: return Color(red: 1.0, green: 0.55, blue: 0.15)
         case .danger: return Color(red: 1.0, green: 0.25, blue: 0.25)
+        }
+    }
+
+    var uiColor: UIColor {
+        switch self {
+        case .normal: return UIColor(red: 0.25, green: 0.85, blue: 0.45, alpha: 1.0)
+        case .raised: return UIColor(red: 1.0, green: 0.85, blue: 0.2, alpha: 1.0)
+        case .high: return UIColor(red: 1.0, green: 0.55, blue: 0.15, alpha: 1.0)
+        case .danger: return UIColor(red: 1.0, green: 0.25, blue: 0.25, alpha: 1.0)
         }
     }
 }
@@ -313,245 +323,146 @@ final class LocationHelper: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 }
 
-// MARK: - Экран
+// MARK: - Карта (подложка OpenStreetMap)
 
-struct MapScreen: View {
-    @StateObject private var vm = RadViewModel()
-    @StateObject private var loc = LocationHelper()
-    @State private var region = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 51.2, longitude: 10.4),
-        span: MKCoordinateSpan(latitudeDelta: 9, longitudeDelta: 9)
-    )
-    @State private var selected: RadPoint?
-    @State private var showInfo = false
-
-    private var searchRadius: Double {
-        let meters = region.span.latitudeDelta * 111_000.0 / 2.0
-        return min(max(meters, 1000.0), 50_000.0)
-    }
-
-    var body: some View {
-        ZStack {
-            Map(coordinateRegion: $region, showsUserLocation: true, annotationItems: vm.visible(in: region)) { p in
-                MapAnnotation(coordinate: p.coordinate) {
-                    RadMarker(point: p, isSelected: selected?.id == p.id)
-                        .onTapGesture { selected = p }
-                }
-            }
-            .ignoresSafeArea()
-
-            VStack(spacing: 10) {
-                topCard
-                Spacer()
-                if let s = selected {
-                    DetailCard(point: s) { selected = nil }
-                }
-                bottomBar
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-        }
-        .task { await vm.loadBfS() }
-        .onReceive(loc.$location) { coordinate in
-            if let c = coordinate {
-                withAnimation {
-                    region = MKCoordinateRegion(
-                        center: c,
-                        span: MKCoordinateSpan(latitudeDelta: 1.0, longitudeDelta: 1.0)
-                    )
-                }
-            }
-        }
-        .sheet(isPresented: $showInfo) {
-            InfoSheet()
-        }
-    }
-
-    private var topCard: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.title3)
-                .foregroundColor(Color.orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Радиация на карте")
-                    .font(.headline)
-                Text(vm.status)
-                    .font(.caption)
-                    .foregroundColor(Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            if vm.loading {
-                ProgressView()
-            }
-        }
-        .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private var bottomBar: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 14) {
-                LegendItem(color: RadLevel.normal.color, text: "< 0.3")
-                LegendItem(color: RadLevel.raised.color, text: "0.3–0.6")
-                LegendItem(color: RadLevel.high.color, text: "0.6–1.2")
-                LegendItem(color: RadLevel.danger.color, text: "> 1.2")
-                Text("мкЗв/ч")
-                    .font(.caption2)
-                    .foregroundColor(Color.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial, in: Capsule())
-
-            HStack(spacing: 10) {
-                Button {
-                    loc.request()
-                } label: {
-                    Image(systemName: "location.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .frame(width: 46, height: 46)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                Button {
-                    Task { await vm.loadSafecast(center: region.center, radius: searchRadius) }
-                } label: {
-                    Label("Замеры Safecast здесь", systemImage: "magnifyingglass")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .frame(height: 46)
-                        .background(.ultraThinMaterial, in: Capsule())
-                }
-                Button {
-                    showInfo = true
-                } label: {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 20, weight: .semibold))
-                        .frame(width: 46, height: 46)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-            }
-        }
-    }
-}
-
-struct LegendItem: View {
-    let color: Color
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(color)
-                .frame(width: 11, height: 11)
-            Text(text)
-                .font(.caption2.weight(.semibold))
-        }
-    }
-}
-
-struct RadMarker: View {
+final class RadAnnotation: NSObject, MKAnnotation {
     let point: RadPoint
-    let isSelected: Bool
+    var coordinate: CLLocationCoordinate2D { point.coordinate }
 
-    var body: some View {
-        let size: CGFloat = isSelected ? 38 : 30
-        ZStack {
-            Circle()
-                .fill(point.level.color)
-                .frame(width: size, height: size)
-                .overlay(Circle().stroke(Color.white, lineWidth: isSelected ? 3 : 1.5))
-                .shadow(radius: 3)
-            Text(point.shortValue)
-                .font(.system(size: 10, weight: .bold))
-                .minimumScaleFactor(0.6)
-                .lineLimit(1)
-                .foregroundColor(Color.black.opacity(0.8))
-                .frame(width: size - 6)
-        }
+    init(point: RadPoint) {
+        self.point = point
     }
 }
 
-struct DetailCard: View {
-    let point: RadPoint
-    let onClose: () -> Void
-
-    private var timeText: String {
-        guard let t = point.time else { return "время замера неизвестно" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "ru_RU")
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return "замер: " + f.string(from: t)
+final class OSMTileOverlay: MKTileOverlay {
+    init() {
+        super.init(urlTemplate: "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        canReplaceMapContent = true
+        maximumZ = 19
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(point.place)
-                    .font(.headline)
-                    .lineLimit(2)
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .foregroundColor(Color.secondary)
-                }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(String(format: "%.3f", point.usvh))
-                    .font(.system(size: 30, weight: .heavy))
-                Text("мкЗв/ч")
-                    .foregroundColor(Color.secondary)
-            }
-            Text(point.level.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(point.level.color)
-            Text(point.source + " · " + timeText)
-                .font(.caption)
-                .foregroundColor(Color.secondary)
-            if !point.note.isEmpty {
-                Text(point.note)
-                    .font(.caption2)
-                    .foregroundColor(Color.secondary)
-            }
+    override func loadTile(at path: MKTileOverlayPath, result: @escaping (Data?, Error?) -> Void) {
+        let text = "https://tile.openstreetmap.org/\(path.z)/\(path.x)/\(path.y).png"
+        guard let url = URL(string: text) else {
+            result(nil, nil)
+            return
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        var request = URLRequest(url: url)
+        request.setValue("RadiationMap/1.0 (personal iOS app)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: request) { data, _, error in
+            result(data, error)
+        }.resume()
     }
 }
 
-struct InfoSheet: View {
-    @Environment(\.dismiss) private var dismiss
+struct RadMapView: UIViewRepresentable {
+    @Binding var region: MKCoordinateRegion
+    let points: [RadPoint]
+    let selectedID: String?
+    let onSelect: (RadPoint?) -> Void
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Что показано")
-                        .font(.headline)
-                    Text("Мощность дозы гамма-излучения в микрозивертах в час (мкЗв/ч). Обычный природный фон: примерно 0,05–0,20 мкЗв/ч, местами до 0,3. В горах и при перелётах значения выше.")
-                    Text("Цвета")
-                        .font(.headline)
-                    Text("Зелёный: до 0,3. Жёлтый: 0,3–0,6. Оранжевый: 0,6–1,2. Красный: выше 1,2 мкЗв/ч. Если в одной области много точек, показана точка с наибольшим значением.")
-                    Text("Источники данных")
-                        .font(.headline)
-                    Text("BfS: около 1 600 постоянных станций Германии, последнее часовое значение. © Bundesamt für Strahlenschutz.")
-                    Text("Safecast: замеры волонтёров с дозиметрами (открытые данные, CC0). Это не постоянные станции: замеры сделаны в разное время, иногда много лет назад, а пересчёт из CPM в мкЗв/ч приблизительный. В России и многих других странах точек мало.")
-                    Text("Важно")
-                        .font(.headline)
-                    Text("Приложение показывает открытые данные как есть и не заменяет официальный мониторинг. Для решений о безопасности используйте данные профильных служб (в России это Росгидромет и МЧС).")
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    static func markerImage(point: RadPoint, selected: Bool) -> UIImage {
+        let size: CGFloat = selected ? 40 : 32
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        return renderer.image { ctx in
+            let rect = CGRect(x: 2, y: 2, width: size - 4, height: size - 4)
+            point.level.uiColor.setFill()
+            ctx.cgContext.fillEllipse(in: rect)
+            UIColor.white.setStroke()
+            ctx.cgContext.setLineWidth(selected ? 3 : 1.5)
+            ctx.cgContext.strokeEllipse(in: rect)
+            let text = point.shortValue as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.boldSystemFont(ofSize: 10),
+                .foregroundColor: UIColor(white: 0.1, alpha: 0.9)
+            ]
+            let textSize = text.size(withAttributes: attrs)
+            text.draw(
+                at: CGPoint(x: (size - textSize.width) / 2.0, y: (size - textSize.height) / 2.0),
+                withAttributes: attrs
+            )
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        map.showsUserLocation = true
+        map.addOverlay(OSMTileOverlay(), level: .aboveLabels)
+        map.setRegion(region, animated: false)
+        return map
+    }
+
+    private func regionDiffers(_ a: MKCoordinateRegion, _ b: MKCoordinateRegion) -> Bool {
+        let tolLat = max(a.span.latitudeDelta, 0.000001) * 0.02
+        let tolLon = max(a.span.longitudeDelta, 0.000001) * 0.02
+        if abs(a.center.latitude - b.center.latitude) > tolLat { return true }
+        if abs(a.center.longitude - b.center.longitude) > tolLon { return true }
+        if abs(a.span.latitudeDelta - b.span.latitudeDelta) > tolLat { return true }
+        if abs(a.span.longitudeDelta - b.span.longitudeDelta) > tolLon { return true }
+        return false
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        context.coordinator.parent = self
+
+        if region.span.latitudeDelta.isFinite, region.span.longitudeDelta.isFinite,
+           region.span.latitudeDelta > 0, region.span.longitudeDelta > 0,
+           regionDiffers(map.region, region) {
+            map.setRegion(region, animated: true)
+        }
+
+        let desired = Dictionary(points.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var existing: [String: RadAnnotation] = [:]
+        for a in map.annotations {
+            if let r = a as? RadAnnotation {
+                existing[r.point.id] = r
             }
-            .navigationTitle("О данных")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                }
+        }
+        var toRemove: [RadAnnotation] = []
+        for (id, ann) in existing where desired[id] == nil {
+            toRemove.append(ann)
+        }
+        if !toRemove.isEmpty {
+            map.removeAnnotations(toRemove)
+        }
+        var toAdd: [RadAnnotation] = []
+        for (id, p) in desired where existing[id] == nil {
+            toAdd.append(RadAnnotation(point: p))
+        }
+        if !toAdd.isEmpty {
+            map.addAnnotations(toAdd)
+        }
+        for (id, ann) in existing where desired[id] != nil {
+            if let view = map.view(for: ann) {
+                view.image = RadMapView.markerImage(point: ann.point, selected: id == selectedID)
             }
         }
     }
-}
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        var parent: RadMapView
+
+        init(_ parent: RadMapView) {
+            self.parent = parent
+        }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let tile = overlay as? MKTileOverlay {
+                return MKTileOverlayRenderer(tileOverlay: tile)
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            guard let ann = annotation as? RadAnnotation else { return nil }
+            let identifier = "rad"
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: identifier)
+                ?? MKAnnotationView(annotation: ann, reuseIdentifier: identifier)
+            view.annotation = ann
+            view.canShowCallout = false
+            view.image = RadMapView.markerImage(point: ann.point, selected: ann.point.id == parent.sel
