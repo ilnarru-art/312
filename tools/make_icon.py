@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Иконка 1024x1024: музыкальная нота в расходящихся кольцах на закатном градиенте.
+"""Иконка 1024x1024: знак радиации (трилистник) на тёмной карте с сеткой и свечением.
 Без сторонних библиотек."""
 import json
 import math
@@ -11,31 +11,18 @@ import zlib
 N = 1024
 C = N / 2.0
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "."
-OUT_DIR = os.path.join(ROOT, "sum", "Assets.xcassets", "AppIcon.appiconset")
+APP_DIR = "radiation"
+OUT_DIR = os.path.join(ROOT, APP_DIR, "Assets.xcassets", "AppIcon.appiconset")
 
-STOPS = [
-    (0.00, (255, 150, 55)),
-    (0.50, (238, 55, 135)),
-    (1.00, (105, 60, 235)),
-]
-RINGS = [(325, 0.34), (405, 0.22), (485, 0.13)]
-COS_A = math.cos(-0.38)
-SIN_A = math.sin(-0.38)
+R_IN = 128.0
+R_OUT = 330.0
+R_HUB = 66.0
+HALF = math.pi / 6.0
+CENTERS = [-math.pi / 2.0, -math.pi / 2.0 + 2.0 * math.pi / 3.0, -math.pi / 2.0 + 4.0 * math.pi / 3.0]
 
 
 def mix(a, b, t):
     return a + (b - a) * t
-
-
-def grad(t):
-    t = 0.0 if t < 0 else (1.0 if t > 1 else t)
-    for k in range(len(STOPS) - 1):
-        t0, c0 = STOPS[k]
-        t1, c1 = STOPS[k + 1]
-        if t <= t1:
-            u = (t - t0) / (t1 - t0)
-            return [mix(c0[i], c1[i], u) for i in range(3)]
-    return list(STOPS[-1][1])
 
 
 def cover(d):
@@ -47,23 +34,16 @@ def cover(d):
     return v
 
 
-def seg_dist(px, py, ax, ay, bx, by):
-    abx, aby = bx - ax, by - ay
-    denom = abx * abx + aby * aby
-    t = ((px - ax) * abx + (py - ay) * aby) / denom
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-    return math.hypot(px - (ax + abx * t), py - (ay + aby * t))
-
-
-def note_dist(x, y):
-    hx, hy, rx, ry = -45.0, 95.0, 88.0, 64.0
-    u = (x - hx) * COS_A - (y - hy) * SIN_A
-    v = (x - hx) * SIN_A + (y - hy) * COS_A
-    head = (math.hypot(u / rx, v / ry) - 1.0) * ry
-    stem = seg_dist(x, y, 37.0, 85.0, 37.0, -175.0) - 15.0
-    f1 = seg_dist(x, y, 37.0, -175.0, 108.0, -118.0) - 15.0
-    f2 = seg_dist(x, y, 108.0, -118.0, 128.0, -48.0) - 15.0
-    return min(head, stem, f1, f2)
+def trefoil_dist(dx, dy):
+    r = math.hypot(dx, dy)
+    th = math.atan2(dy, dx)
+    d_r = max(R_IN - r, r - R_OUT)
+    best = 1e9
+    for a in CENTERS:
+        delta = (th - a + math.pi) % (2.0 * math.pi) - math.pi
+        d_a = (abs(delta) - HALF) * max(r, 1.0)
+        best = min(best, max(d_r, d_a))
+    return min(best, r - R_HUB)
 
 
 def pixel(x, y):
@@ -71,34 +51,33 @@ def pixel(x, y):
     dx, dy = px - C, py - C
     r = math.hypot(dx, dy)
 
-    base = grad((px + py) / (2.0 * N))
-    glow = 0.22 * math.exp(-((r / 360.0) ** 2))
-    base = [base[k] + (255 - base[k]) * glow for k in range(3)]
+    t = (px * 0.4 + py * 0.6) / N
+    base = [mix(6, 12, t), mix(16, 62, t), mix(36, 84, t)]
 
-    for radius, alpha in RINGS:
-        d = abs(r - radius) - 11.0
-        c = cover(d)
-        if c > 0:
-            base = [base[k] + (255 - base[k]) * c * alpha for k in range(3)]
+    gx = abs((px % 128.0) - 64.0)
+    gy = abs((py % 128.0) - 64.0)
+    line = min(gx, gy)
+    g = cover(64.0 - line - 1.0)
+    base = [base[k] + (150 - base[k]) * g * 0.07 for k in range(3)]
 
-    if r < 275:
-        c = cover(r - 262.0)
-        base = [base[k] + (255 - base[k]) * c * 0.17 for k in range(3)]
-    ce = cover(abs(r - 262.0) - 3.0)
-    if ce > 0:
-        base = [base[k] + (255 - base[k]) * ce * 0.5 for k in range(3)]
+    glow = 0.30 * math.exp(-((r / 330.0) ** 2))
+    base = [base[0] + (255 - base[0]) * glow, base[1] + (190 - base[1]) * glow, base[2] + (30 - base[2]) * glow]
 
-    ds = note_dist(dx + 5 - 12, dy - 15 - 18)
-    sh = 0.38 * math.exp(-((max(ds, 0.0) / 24.0) ** 2))
-    base = [base[k] * (1.0 - sh) for k in range(3)]
+    ring = cover(abs(r - 420.0) - 7.0)
+    if ring > 0:
+        base = [base[0] + (255 - base[0]) * ring * 0.45, base[1] + (200 - base[1]) * ring * 0.45, base[2] + (40 - base[2]) * ring * 0.45]
 
-    dn = note_dist(dx + 5, dy - 15)
-    cn = cover(dn)
-    if cn > 0:
-        shade = 1.0 - 0.06 * ((dy + 190.0) / 380.0)
-        base = [base[k] + (255.0 * shade - base[k]) * cn for k in range(3)]
+    d = trefoil_dist(dx, dy)
+    sh = 0.35 * math.exp(-((max(d, 0.0) / 30.0) ** 2))
+    base = [base[k] * (1.0 - sh * 0.5) for k in range(3)]
+    c = cover(d)
+    if c > 0:
+        ty = (py - (C - R_OUT)) / (2.0 * R_OUT)
+        ty = 0.0 if ty < 0 else (1.0 if ty > 1 else ty)
+        col = [255.0, mix(226, 150, ty), mix(40, 10, ty)]
+        base = [base[k] + (col[k] - base[k]) * c for k in range(3)]
 
-    vignette = 1.0 - 0.22 * ((r / 724.0) ** 2)
+    vignette = 1.0 - 0.28 * ((r / 724.0) ** 2)
     return (
         int(min(255, max(0, base[0] * vignette + 0.5))),
         int(min(255, max(0, base[1] * vignette + 0.5))),
@@ -146,7 +125,7 @@ def main():
             f,
             indent=2,
         )
-    with open(os.path.join(ROOT, "sum", "Assets.xcassets", "Contents.json"), "w") as f:
+    with open(os.path.join(ROOT, APP_DIR, "Assets.xcassets", "Contents.json"), "w") as f:
         json.dump({"info": {"author": "xcode", "version": 1}}, f, indent=2)
     print("Icon written to", OUT_DIR)
 
