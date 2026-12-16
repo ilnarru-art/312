@@ -347,10 +347,27 @@ final class OSMTileOverlay: MKTileOverlay {
             result(nil, nil)
             return
         }
+        fetchTile(url: url, attempt: 1, result: result)
+    }
+
+    private func fetchTile(url: URL, attempt: Int, result: @escaping (Data?, Error?) -> Void) {
         var request = URLRequest(url: url)
         request.setValue("RadiationMap/1.0 (personal iOS app)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: request) { data, _, error in
-            result(data, error)
+        request.timeoutInterval = 15
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if let data = data, code == 200, error == nil {
+                result(data, nil)
+                return
+            }
+            if attempt < 4, let self = self {
+                let delay = 0.6 * Double(attempt)
+                DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+                    self.fetchTile(url: url, attempt: attempt + 1, result: result)
+                }
+            } else {
+                result(nil, error)
+            }
         }.resume()
     }
 }
