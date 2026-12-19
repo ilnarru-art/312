@@ -228,6 +228,18 @@ final class RadViewModel: ObservableObject {
     @Published var safecast: [RadPoint] = []
     @Published var status = "Загружаю станции BfS…"
     @Published var loading = false
+    @Published var heat: [HeatSample] = []
+
+    private func rebuildHeat() {
+        var list: [HeatSample] = []
+        for p in bfs {
+            list.append(HeatSample(coordinate: p.coordinate, value: p.usvh, radiusMeters: 45_000))
+        }
+        for p in safecast {
+            list.append(HeatSample(coordinate: p.coordinate, value: p.usvh, radiusMeters: 10_000))
+        }
+        heat = list
+    }
 
     func loadBfS() async {
         loading = true
@@ -235,6 +247,7 @@ final class RadViewModel: ObservableObject {
         do {
             let list = try await BfSClient.fetch()
             bfs = list
+            rebuildHeat()
             status = "Станции Германии (BfS): \(list.count). В других странах нажмите «Замеры Safecast»."
         } catch {
             status = error.localizedDescription
@@ -254,6 +267,7 @@ final class RadViewModel: ObservableObject {
                     known.insert(p.id)
                 }
             }
+            rebuildHeat()
             if list.isEmpty {
                 status = "Safecast: рядом замеров не найдено."
             } else {
@@ -371,3 +385,4 @@ final class OSMTileOverlay: MKTileOverlay {
         }.resume()
     }
 }
+
