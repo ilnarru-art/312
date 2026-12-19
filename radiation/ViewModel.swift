@@ -55,7 +55,7 @@ final class RadViewModel: ObservableObject {
             let list = try await URadClient.fetch(userID: uid, key: k)
             urad = list
             rebuildHeat()
-            status = "Датчики uRADMonitor: \(list.count). Станции BfS: \(bfs.count)."
+            status = "Датчики uRADMonitor: \(list.count) (\(URadClient.lastReport)). Станции BfS: \(bfs.count)."
         } catch {
             status = error.localizedDescription
         }
