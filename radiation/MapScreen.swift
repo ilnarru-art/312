@@ -13,12 +13,20 @@ struct MapScreen: View {
     @State private var showInfo = false
     @State private var heatOn = true
     @State private var showKey = false
+    @State private var zonesOn = false
     @AppStorage("uradID") private var uradID = ""
     @AppStorage("uradKey") private var uradKey = ""
 
     private var searchRadius: Double {
         let meters = region.span.latitudeDelta * 111_000.0 / 2.0
         return min(max(meters, 1000.0), 50_000.0)
+    }
+
+    private var regionKey: String {
+        let lat = Int((region.center.latitude * 10.0).rounded())
+        let lon = Int((region.center.longitude * 10.0).rounded())
+        let span = Int((region.span.latitudeDelta * 10.0).rounded())
+        return "\(lat)_\(lon)_\(span)"
     }
 
     private var showDots: Bool {
@@ -32,6 +40,7 @@ struct MapScreen: View {
                 points: showDots ? vm.visible(in: region) : [],
                 heat: vm.heat,
                 showHeat: heatOn,
+                showZones: zonesOn,
                 selectedID: selected?.id
             ) { p in
                 selected = p
@@ -55,6 +64,13 @@ struct MapScreen: View {
         .task {
             await vm.loadBfS()
             await vm.loadURad(id: uradID, key: uradKey)
+        }
+        .task(id: regionKey) {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if Task.isCancelled { return }
+            if region.span.latitudeDelta < 4.0 {
+                await vm.autoLoadSafecast(center: region.center, radius: searchRadius)
+            }
         }
         .onReceive(loc.$location) { coordinate in
             if let c = coordinate {
@@ -92,6 +108,14 @@ struct MapScreen: View {
             Spacer()
             if vm.loading {
                 ProgressView()
+            }
+            Button {
+                zonesOn.toggle()
+            } label: {
+                Image(systemName: zonesOn ? "exclamationmark.triangle.fill" : "exclamationmark.triangle")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(zonesOn ? Color.red : Color.accentColor)
+                    .frame(width: 36, height: 36)
             }
             Button {
                 showKey = true
