@@ -11,15 +11,26 @@ struct MapScreen: View {
     )
     @State private var selected: RadPoint?
     @State private var showInfo = false
+    @State private var heatOn = true
 
     private var searchRadius: Double {
         let meters = region.span.latitudeDelta * 111_000.0 / 2.0
         return min(max(meters, 1000.0), 50_000.0)
     }
 
+    private var showDots: Bool {
+        return !heatOn || region.span.latitudeDelta < 2.5
+    }
+
     var body: some View {
         ZStack {
-            RadMapView(region: $region, points: vm.visible(in: region), selectedID: selected?.id) { p in
+            RadMapView(
+                region: $region,
+                points: showDots ? vm.visible(in: region) : [],
+                heat: vm.heat,
+                showHeat: heatOn,
+                selectedID: selected?.id
+            ) { p in
                 selected = p
             }
             .ignoresSafeArea()
@@ -76,20 +87,53 @@ struct MapScreen: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
+    private var heatLegend: some View {
+        VStack(spacing: 2) {
+            LinearGradient(colors: HeatPalette.legendColors, startPoint: .leading, endPoint: .trailing)
+                .frame(height: 10)
+                .clipShape(Capsule())
+            GeometryReader { g in
+                ForEach(0..<HeatPalette.marks.count, id: \.self) { i in
+                    Text(HeatPalette.marks[i].1)
+                        .font(.caption2.weight(.semibold))
+                        .position(
+                            x: min(max(g.size.width * HeatPalette.marks[i].0, 14.0), g.size.width - 14.0),
+                            y: 8
+                        )
+                }
+            }
+            .frame(height: 16)
+            Text("мкЗв/ч · между станциями цвет рассчитан по ближайшим замерам")
+                .font(.caption2)
+                .foregroundColor(Color.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+
     private var bottomBar: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 14) {
-                LegendItem(color: RadLevel.normal.color, text: "< 0.3")
-                LegendItem(color: RadLevel.raised.color, text: "0.3–0.6")
-                LegendItem(color: RadLevel.high.color, text: "0.6–1.2")
-                LegendItem(color: RadLevel.danger.color, text: "> 1.2")
-                Text("мкЗв/ч")
-                    .font(.caption2)
-                    .foregroundColor(Color.secondary)
+            if heatOn {
+                heatLegend
+            } else {
+                HStack(spacing: 10) {
+                    LegendItem(color: RadLevel.normal.color, text: "<0.3")
+                    LegendItem(color: RadLevel.raised.color, text: "0.3–0.6")
+                    LegendItem(color: RadLevel.high.color, text: "0.6–1.2")
+                    LegendItem(color: RadLevel.danger.color, text: ">1.2")
+                    Text("мкЗв/ч")
+                        .font(.caption2)
+                        .foregroundColor(Color.secondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial, in: Capsule())
 
             HStack(spacing: 10) {
                 Button {
@@ -101,11 +145,21 @@ struct MapScreen: View {
                         .background(.ultraThinMaterial, in: Circle())
                 }
                 Button {
+                    heatOn.toggle()
+                } label: {
+                    Image(systemName: heatOn ? "square.grid.3x3.fill" : "mappin.and.ellipse")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 46, height: 46)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                Button {
                     Task { await vm.loadSafecast(center: region.center, radius: searchRadius) }
                 } label: {
-                    Label("Замеры Safecast здесь", systemImage: "magnifyingglass")
+                    Label("Safecast здесь", systemImage: "magnifyingglass")
                         .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 14)
                         .frame(height: 46)
                         .background(.ultraThinMaterial, in: Capsule())
                 }
@@ -197,7 +251,10 @@ struct InfoSheet: View {
                     Text("Что показано")
                         .font(.headline)
                     Text("Мощность дозы гамма-излучения в микрозивертах в час (мкЗв/ч). Обычный природный фон: примерно 0,05–0,20 мкЗв/ч, местами до 0,3. В горах и при перелётах значения выше.")
-                    Text("Цвета")
+                    Text("Тепловая карта")
+                        .font(.headline)
+                    Text("Цветная заливка рассчитана по замерам ближайших станций (интерполяция): синий и зелёный — обычный фон, жёлтый и оранжевый — выше обычного, красный и фиолетовый — высокий уровень. Заливка есть только рядом со станциями: до 45 км от станции BfS и до 10 км от замера Safecast. Дальше карта не закрашена, потому что данных нет. Кнопка с квадратиками переключает заливку и точки. Это текущая мощность дозы, а не карта загрязнения почвы цезием-137 после аварий.")
+                    Text("Цвета точек")
                         .font(.headline)
                     Text("Зелёный: до 0,3. Жёлтый: 0,3–0,6. Оранжевый: 0,6–1,2. Красный: выше 1,2 мкЗв/ч. Если в одной области много точек, показана точка с наибольшим значением.")
                     Text("Источники данных")
