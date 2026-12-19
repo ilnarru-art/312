@@ -6,6 +6,8 @@ import CoreLocation
 struct RadMapView: UIViewRepresentable {
     @Binding var region: MKCoordinateRegion
     let points: [RadPoint]
+    let heat: [HeatSample]
+    let showHeat: Bool
     let selectedID: String?
     let onSelect: (RadPoint?) -> Void
 
@@ -41,6 +43,7 @@ struct RadMapView: UIViewRepresentable {
         map.delegate = context.coordinator
         map.showsUserLocation = true
         map.addOverlay(OSMTileOverlay(), level: .aboveLabels)
+        map.addOverlay(context.coordinator.heatOverlay, level: .aboveLabels)
         map.setRegion(region, animated: false)
         return map
     }
@@ -57,6 +60,13 @@ struct RadMapView: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         context.coordinator.parent = self
+
+        let heatLayer = context.coordinator.heatOverlay
+        if heatLayer.update(samples: heat, enabled: showHeat) {
+            if let r = map.renderer(for: heatLayer) {
+                r.setNeedsDisplay()
+            }
+        }
 
         if region.span.latitudeDelta.isFinite, region.span.longitudeDelta.isFinite,
            region.span.latitudeDelta > 0, region.span.longitudeDelta > 0,
@@ -94,12 +104,16 @@ struct RadMapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: RadMapView
+        let heatOverlay = HeatOverlay()
 
         init(_ parent: RadMapView) {
             self.parent = parent
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let h = overlay as? HeatOverlay {
+                return HeatRenderer(heat: h)
+            }
             if let tile = overlay as? MKTileOverlay {
                 return MKTileOverlayRenderer(tileOverlay: tile)
             }
@@ -134,3 +148,4 @@ struct RadMapView: UIViewRepresentable {
 }
 
 // MARK: - Экран
+
