@@ -12,6 +12,9 @@ struct MapScreen: View {
     @State private var selected: RadPoint?
     @State private var showInfo = false
     @State private var heatOn = true
+    @State private var showKey = false
+    @AppStorage("uradID") private var uradID = ""
+    @AppStorage("uradKey") private var uradKey = ""
 
     private var searchRadius: Double {
         let meters = region.span.latitudeDelta * 111_000.0 / 2.0
@@ -49,7 +52,10 @@ struct MapScreen: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
         }
-        .task { await vm.loadBfS() }
+        .task {
+            await vm.loadBfS()
+            await vm.loadURad(id: uradID, key: uradKey)
+        }
         .onReceive(loc.$location) { coordinate in
             if let c = coordinate {
                 withAnimation {
@@ -62,6 +68,11 @@ struct MapScreen: View {
         }
         .sheet(isPresented: $showInfo) {
             InfoSheet()
+        }
+        .sheet(isPresented: $showKey) {
+            KeySheet(userID: $uradID, userKey: $uradKey) {
+                Task { await vm.loadURad(id: uradID, key: uradKey) }
+            }
         }
     }
 
@@ -81,6 +92,13 @@ struct MapScreen: View {
             Spacer()
             if vm.loading {
                 ProgressView()
+            }
+            Button {
+                showKey = true
+            } label: {
+                Image(systemName: "key.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 36, height: 36)
             }
         }
         .padding(12)
@@ -191,92 +209,3 @@ struct LegendItem: View {
     }
 }
 
-struct DetailCard: View {
-    let point: RadPoint
-    let onClose: () -> Void
-
-    private var timeText: String {
-        guard let t = point.time else { return "время замера неизвестно" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "ru_RU")
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return "замер: " + f.string(from: t)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(point.place)
-                    .font(.headline)
-                    .lineLimit(2)
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .foregroundColor(Color.secondary)
-                }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(String(format: "%.3f", point.usvh))
-                    .font(.system(size: 30, weight: .heavy))
-                Text("мкЗв/ч")
-                    .foregroundColor(Color.secondary)
-            }
-            Text(point.level.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(point.level.color)
-            Text(point.source + " · " + timeText)
-                .font(.caption)
-                .foregroundColor(Color.secondary)
-            if !point.note.isEmpty {
-                Text(point.note)
-                    .font(.caption2)
-                    .foregroundColor(Color.secondary)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-    }
-}
-
-struct InfoSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Что показано")
-                        .font(.headline)
-                    Text("Мощность дозы гамма-излучения в микрозивертах в час (мкЗв/ч). Обычный природный фон: примерно 0,05–0,20 мкЗв/ч, местами до 0,3. В горах и при перелётах значения выше.")
-                    Text("Тепловая карта")
-                        .font(.headline)
-                    Text("Цветная заливка рассчитана по замерам ближайших станций (интерполяция): синий и зелёный — обычный фон, жёлтый и оранжевый — выше обычного, красный и фиолетовый — высокий уровень. Заливка есть только рядом со станциями: до 45 км от станции BfS и до 10 км от замера Safecast. Дальше карта не закрашена, потому что данных нет. Кнопка с квадратиками переключает заливку и точки. Это текущая мощность дозы, а не карта загрязнения почвы цезием-137 после аварий.")
-                    Text("Цвета точек")
-                        .font(.headline)
-                    Text("Зелёный: до 0,3. Жёлтый: 0,3–0,6. Оранжевый: 0,6–1,2. Красный: выше 1,2 мкЗв/ч. Если в одной области много точек, показана точка с наибольшим значением.")
-                    Text("Источники данных")
-                        .font(.headline)
-                    Text("BfS: около 1 600 постоянных станций Германии, последнее часовое значение. © Bundesamt für Strahlenschutz.")
-                    Text("Safecast: замеры волонтёров с дозиметрами (открытые данные, CC0). Это не постоянные станции: замеры сделаны в разное время, иногда много лет назад, а пересчёт из CPM в мкЗв/ч приблизительный. В России и многих других странах точек мало.")
-                    Text("Карта")
-                        .font(.headline)
-                    Text("Подложка: © участники OpenStreetMap (openstreetmap.org/copyright).")
-                    Text("Важно")
-                        .font(.headline)
-                    Text("Приложение показывает открытые данные как есть и не заменяет официальный мониторинг. Для решений о безопасности используйте данные профильных служб (в России это Росгидромет и МЧС).")
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .navigationTitle("О данных")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                }
-            }
-        }
-    }
-}
