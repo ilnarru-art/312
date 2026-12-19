@@ -62,6 +62,22 @@ final class RadViewModel: ObservableObject {
         loading = false
     }
 
+    private var autoCenter: CLLocationCoordinate2D?
+    private var autoRadius = 0.0
+
+    // Автоматическая подгрузка замеров Safecast для видимой области
+    func autoLoadSafecast(center: CLLocationCoordinate2D, radius: Double) async {
+        if loading { return }
+        if let c = autoCenter {
+            let a = CLLocation(latitude: c.latitude, longitude: c.longitude)
+            let b = CLLocation(latitude: center.latitude, longitude: center.longitude)
+            if a.distance(from: b) < autoRadius * 0.4 && radius <= autoRadius * 1.5 { return }
+        }
+        autoCenter = center
+        autoRadius = radius
+        await loadSafecast(center: center, radius: radius)
+    }
+
     func loadSafecast(center: CLLocationCoordinate2D, radius: Double) async {
         loading = true
         status = "Ищу замеры Safecast…"
