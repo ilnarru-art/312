@@ -8,6 +8,7 @@ struct RadMapView: UIViewRepresentable {
     let points: [RadPoint]
     let heat: [HeatSample]
     let showHeat: Bool
+    let showZones: Bool
     let selectedID: String?
     let onSelect: (RadPoint?) -> Void
 
@@ -61,6 +62,29 @@ struct RadMapView: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         context.coordinator.parent = self
 
+        let coord = context.coordinator
+        if showZones != coord.zonesShown {
+            coord.zonesShown = showZones
+            if showZones {
+                for z in ContamZone.all {
+                    let circle = MKCircle(center: z.coordinate, radius: z.radiusKm * 1000.0)
+                    coord.zoneCircles.append(circle)
+                    map.addOverlay(circle, level: .aboveLabels)
+                    let note = ZoneAnnotation()
+                    note.coordinate = z.coordinate
+                    note.title = z.name
+                    note.text = z.text
+                    coord.zoneNotes.append(note)
+                    map.addAnnotation(note)
+                }
+            } else {
+                map.removeOverlays(coord.zoneCircles)
+                map.removeAnnotations(coord.zoneNotes)
+                coord.zoneCircles = []
+                coord.zoneNotes = []
+            }
+        }
+
         let heatLayer = context.coordinator.heatOverlay
         if heatLayer.update(samples: heat, enabled: showHeat) {
             if let r = map.renderer(for: heatLayer) {
@@ -105,6 +129,9 @@ struct RadMapView: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: RadMapView
         let heatOverlay = HeatOverlay()
+        var zonesShown = false
+        var zoneCircles: [MKCircle] = []
+        var zoneNotes: [ZoneAnnotation] = []
 
         init(_ parent: RadMapView) {
             self.parent = parent
@@ -114,6 +141,13 @@ struct RadMapView: UIViewRepresentable {
             if let h = overlay as? HeatOverlay {
                 return HeatRenderer(heat: h)
             }
+            if let circle = overlay as? MKCircle {
+                let r = MKCircleRenderer(circle: circle)
+                r.fillColor = UIColor.systemRed.withAlphaComponent(0.18)
+                r.strokeColor = UIColor.systemRed.withAlphaComponent(0.85)
+                r.lineWidth = 1.5
+                return r
+            }
             if let tile = overlay as? MKTileOverlay {
                 return MKTileOverlayRenderer(tileOverlay: tile)
             }
@@ -121,6 +155,22 @@ struct RadMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            if let zone = annotation as? ZoneAnnotation {
+                let zid = "zone"
+                let zv = (mapView.dequeueReusableAnnotationView(withIdentifier: zid) as? MKMarkerAnnotationView)
+                    ?? MKMarkerAnnotationView(annotation: zone, reuseIdentifier: zid)
+                zv.annotation = zone
+                zv.markerTintColor = UIColor.systemRed
+                zv.glyphImage = UIImage(systemName: "exclamationmark.triangle.fill")
+                zv.canShowCallout = true
+                let label = UILabel()
+                label.numberOfLines = 0
+                label.font = UIFont.systemFont(ofSize: 12)
+                label.text = zone.text + "\n(положение и радиус ориентировочные)"
+                label.widthAnchor.constraint(equalToConstant: 250).isActive = true
+                zv.detailCalloutAccessoryView = label
+                return zv
+            }
             guard let ann = annotation as? RadAnnotation else { return nil }
             let identifier = "rad"
             let view = mapView.dequeueReusableAnnotationView(withIdentifier: identifier)
