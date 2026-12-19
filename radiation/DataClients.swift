@@ -83,6 +83,22 @@ enum BfSClient {
 }
 
 enum URadClient {
+    // Отчёт о последнем запросе (для диагностики, показывается в строке статуса)
+    static var lastReport = ""
+
+    // Ищет в устройстве ключ с показаниями радиации (CPM)
+    private static func cpmValue(_ d: [String: Any]) -> Double? {
+        if let v = asDouble(d["last_cpm"]), v > 0 { return v }
+        if let v = asDouble(d["cpm"]), v > 0 { return v }
+        for (k, raw) in d {
+            let name = k.lowercased()
+            if name.hasPrefix("last_") && name.contains("cpm") {
+                if let v = asDouble(raw), v > 0 { return v }
+            }
+        }
+        return nil
+    }
+
     // Датчики uRADMonitor по всему миру: один запрос возвращает все устройства с последними значениями
     static func fetch(userID: String, key: String) async throws -> [RadPoint] {
         guard let url = URL(string: "https://data.uradmonitor.com/api/v1/devices") else {
@@ -104,18 +120,38 @@ enum URadClient {
             }
             throw RadError.bad("uRADMonitor: ответ с кодом \(http.statusCode)")
         }
-        guard let list = (try? JSONSerialization.jsonObject(with: reply.0)) as? [[String: Any]] else {
-            throw RadError.bad("uRADMonitor: непонятный ответ")
+        let json = try? JSONSerialization.jsonObject(with: reply.0)
+        var list: [[String: Any]] = []
+        if let arr = json as? [[String: Any]] {
+            list = arr
+        } else if let dict = json as? [String: Any] {
+            for (_, v) in dict {
+                if let arr = v as? [[String: Any]], arr.count > list.count { list = arr }
+            }
+            if list.isEmpty {
+                let snippet = String(decoding: reply.0.prefix(160), as: UTF8.self)
+                throw RadError.bad("uRADMonitor: ответ без списка устройств: \(snippet)")
+            }
+        } else {
+            let snippet = String(decoding: reply.0.prefix(160), as: UTF8.self)
+            throw RadError.bad("uRADMonitor: непонятный ответ: \(snippet)")
         }
+
         let now = Date().timeIntervalSince1970
+        var withCoords = 0
+        var withCpm = 0
+        var fresh = 0
         var result: [RadPoint] = []
         for d in list {
             guard let lat = asDouble(d["latitude"]), let lon = asDouble(d["longitude"]) else { continue }
             if lat == 0 && lon == 0 { continue }
             if abs(lat) > 90 || abs(lon) > 180 { continue }
-            guard let cpm = asDouble(d["last_cpm"]), cpm > 0 else { continue }
+            withCoords += 1
+            guard let cpm = cpmValue(d) else { continue }
+            withCpm += 1
             let last = asDouble(d["timelast"])
-            if let t = last, now - t > 172_800 { continue }
+            if let t = last, now - t > 604_800 { continue }
+            fresh += 1
             var factor = asDouble(d["factor"]) ?? 0
             if factor <= 0 || factor > 1 { factor = 1.0 / 175.0 }
             let usvh = cpm * factor
@@ -139,6 +175,13 @@ enum URadClient {
                 note: "Датчик частного владельца, пересчёт из CPM приблизительный."
             ))
         }
+
+        var report = "устройств в ответе: \(list.count), с координатами: \(withCoords), с CPM: \(withCpm), свежих: \(fresh)"
+        if result.isEmpty, let first = list.first {
+            let keys = first.keys.sorted().prefix(14).joined(separator: ", ")
+            report += ". Поля: \(keys)"
+        }
+        lastReport = report
         return result
     }
 }
